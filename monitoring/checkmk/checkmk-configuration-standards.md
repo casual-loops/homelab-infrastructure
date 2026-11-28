@@ -57,10 +57,11 @@ Naming rules:
 * identify the stable service or operational purpose rather than the product, operating system, hypervisor, or IP address
 * use a two-digit instance suffix beginning with `01`
 * keep the Checkmk host name stable when the implementation changes
-* store the network address separately in the Checkmk IPv4 or IPv6 address field
+* store the network address separately in the Checkmk IPv4 or IPv6 address field when monitoring an addressed system
+* use the same naming pattern for logical application hosts (for example, `prod-portal-01`); configure the destination separately in the active-check rule
 * use the Alias field for a friendly product or workload name when useful
 
-This separates system identity from addressing and implementation details.
+This separates system identity from addressing and implementation details. A logical application host represents an externally reachable service rather than its underlying server or container. Keep the identifier stable across hosting changes and group related endpoint checks on the same logical host.
 
 ## Folder model
 
@@ -74,12 +75,17 @@ Main
 │   │   └── Monitoring
 │   ├── Appliances
 │   │   └── Home Automation
-│   └── Network
+│   ├── Network
+│   └── External Services
 └── Development
     └── Linux
 ```
 
 Additional folders should be created only when they provide a meaningful configuration or permission boundary.
+
+### External Services folder inheritance
+
+Production / External Services is the inheritance boundary for agentless logical production service hosts. The standard defaults are Production environment, External Service platform, Not Applicable virtualization, No IP address, no Checkmk agent or API integrations, and no SNMP. Assign Service Class, Service Criticality, and role labels according to the workload. Verify effective inherited settings before activation. The logical host must not depend on ping or agent connectivity; availability is evaluated through its active services.
 
 ## Custom host tags
 
@@ -110,6 +116,7 @@ Custom host tags are grouped under a common classification topic.
 | `windows` | Windows |
 | `appliance` | Appliance |
 | `network` | Network |
+| `external_service` | External Service |
 
 ### Virtualization
 
@@ -118,6 +125,7 @@ Custom host tags are grouped under a common classification topic.
 | `vm` | VM |
 | `container` | Container |
 | `physical` | Physical |
+| `virt_not_applicable` | Not Applicable |
 
 ### Service Class
 
@@ -165,10 +173,15 @@ Validated patterns include:
 * active DNS checks targeted through production, core-infrastructure, and DNS-role classifications
 * authenticated SMB checks targeted through production, core-infrastructure, and file-share role metadata
 * application web checks targeted through service class and service-role metadata
+* external HTTPS checks targeted through external-service classification and application-specific role labels
 * Linux-container memory tuning targeted through platform and virtualization tags
 * hypervisor service suppression targeted through production, Linux, physical, core-infrastructure, and hypervisor-role metadata
 * SMART temperature thresholds targeted through the hypervisor classifications and drive-model sensor identifiers
 * contact-group assignment targeted broadly through reusable host scope rather than per-host recipient configuration
+
+### External service rule targeting
+
+Use Production / External Services folder scope, Production environment, External Service platform (`external_service`), Not Applicable virtualization (`virt_not_applicable`), Application service class, and a workload-specific `role:<service-role>` label. For example, `role:customer-portal` is an illustrative role, not a live label. Target active HTTP/HTTPS rules using reusable classifications and the appropriate role rather than explicit host lists. Configure separate Website Availability and Application Health services where a health endpoint exists. Specify destination DNS name, HTTPS, request path, TLS/SNI and expected response as applicable in each rule. Exclude logical hosts from agent-based or ping-dependent rules. Review effective rule matching before activation.
 
 The intended operating model is:
 
@@ -247,6 +260,10 @@ Changes to the baseline notification rule should be validated in two stages:
 1. confirm the rule predicts the intended contact and notification method
 2. trigger an actual test notification and verify successful delivery
 
+### External service notification behavior
+
+Website Availability and Application Health are independent service-level availability indicators. A logical host UP state is not evidence that either endpoint is healthy. Apply the baseline service problem and recovery notification policy, subject to effective contact assignment and notification settings. Verify notification prediction and independently test actual problem and recovery delivery without disrupting production. Record the result separately from active-check validation; an OK check does not prove notification delivery.
+
 See [`checkmk-notifications.md`](checkmk-notifications.md) for the mail-transport design and validation path.
 
 ## Linux host onboarding standard
@@ -268,6 +285,20 @@ The validated Linux onboarding sequence is:
 13. review effective parameters when new rules or classifications are introduced
 14. add application-level active checks for important services where practical
 15. verify contact-group assignment before relying on notifications for the host
+
+## External service onboarding standard
+
+1. Identify the application and its public HTTPS entry point and supported health endpoint, if available.
+2. Create a stable logical host in Production / External Services using the naming standard.
+3. Verify inherited external-service classification, No IP, no agent/API integrations, and no SNMP settings.
+4. Assign Application service class (for web applications), appropriate Service Criticality, and a workload-specific role label.
+5. Configure role-targeted active HTTPS rules for Website Availability and Application Health as applicable, including destination, path, TLS settings, and expected response criteria.
+6. Review effective rule scope and contact-group assignment; ensure unrelated roles and agent-based hosts are excluded.
+7. Activate changes and verify that expected services appear and report OK. No production agent installation or new inbound firewall rule is needed when existing public HTTPS endpoints are reachable from the monitoring server.
+8. Verify notification prediction and independently test problem and recovery delivery using a controlled test that does not interrupt production. Record notification testing as pending until completed.
+9. Record results and exceptions in the relevant maintenance documentation, excluding live hostnames, topology, and secrets from public documentation.
+
+The initial external application onboarding validated Website Availability and Application Health as OK over HTTPS, without additional production agent or firewall configuration. Notification delivery for these services has not yet been independently tested.
 
 ## Authenticated active-check credentials
 
