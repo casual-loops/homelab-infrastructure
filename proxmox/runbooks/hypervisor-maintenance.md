@@ -111,6 +111,39 @@ zpool status
 
 Expected Proxmox storage should report `active`, and ZFS pools should report healthy state before maintenance begins.
 
+### Review snapshot space and backup boundaries
+
+When pool allocation is unexpectedly high, distinguish live dataset consumption from space retained by snapshots before deleting anything.
+
+```bash
+zpool list
+zfs list -o name,used,usedbysnapshots,usedbydataset,available
+zfs list -t snapshot
+```
+
+Review scheduled guest backup task results and the backup archive inventory separately from filesystem snapshots. Where an automated filesystem snapshot policy also captures a backup archive dataset, assess whether the additional snapshots provide a required recovery capability or merely retain expired archive data.
+
+Before changing snapshot policy or removing snapshots:
+
+* identify the exact dataset and the snapshot automation responsible
+* verify the intended backup archives exist and review retention requirements
+* check snapshot holds, clones, replication dependencies and other recovery requirements
+* review a destruction dry run for the explicitly selected snapshots
+* disable automatic snapshot creation for the specific dataset only when the policy change is appropriate
+* compare the backup archive inventory before and after cleanup, and recheck pool health and allocation
+
+Do not apply a blanket snapshot deletion or retention reduction to other datasets. Externally mounted data may fall outside guest backup scope. See the [backup and recovery model](../../backup-recovery/README.md).
+
+After a ZFS software upgrade, distinguish an available pool feature upgrade from an actual storage fault. Pool feature activation is a separate compatibility decision and is not required solely to complete routine package maintenance. Retain compatibility with the intended recovery environment unless the feature upgrade has been separately evaluated.
+
+### Validate UPS monitoring
+
+Where Network UPS Tools (NUT) provides power monitoring, verify the local monitoring client can reach the configured UPS data server and authenticate with the intended monitoring account.
+
+Review service state, recent authentication logs, and UPS telemetry, including line power status, battery charge, load and estimated runtime. If local monitoring fails while network clients remain functional, check the configured listener addresses and the local monitor identity before changing network exposure. Prefer a dedicated monitoring identity and preserve existing authorized clients.
+
+Repeat the checks after reboot. Successful telemetry and authentication do not prove automated shutdown behavior; verify that separately through a controlled exercise.
+
 ### Check systemd health
 
 ```bash

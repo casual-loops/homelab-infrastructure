@@ -206,6 +206,16 @@ After Checkmk maintenance:
 
 If the Checkmk VM also hosts outbound notification infrastructure, validate that mail delivery remains operational after relevant package or configuration changes.
 
+### Align monitoring agents after the server upgrade
+
+Inventory installed Linux agent versions and obtain the appropriate package from the updated monitoring site through an approved distribution path. Upgrade one representative system first, verifying package integrity, agent service health, existing TLS registration and successful server-side polling.
+
+After the pilot passes, upgrade the remaining supported Linux agents in controlled batches. Preserve local checks, plugins and registration state; verify successful polling after each batch. Do not extend agent deployment to appliances or external services merely to achieve version uniformity.
+
+### Review infrastructure outside the virtualization platform
+
+When the maintenance scope includes physical network equipment or independently hosted services, review these separately. Confirm firmware or package status, configuration preservation, service recovery and application-level reachability. Avoid unnecessary configuration changes and keep the existing monitoring access model intact.
+
 ## Phase 8: Monitoring recovery
 
 Do not remove downtime immediately when systems first become reachable.
