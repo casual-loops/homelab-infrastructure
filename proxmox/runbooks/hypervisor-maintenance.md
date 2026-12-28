@@ -21,6 +21,19 @@ Environment-specific hostnames, addresses, credentials, and secrets are intentio
 9. Validate unexpected firmware or EFI warnings before treating maintenance as complete.
 10. Remove monitoring downtime only after the environment has returned to its expected state.
 
+## Out-of-cycle security maintenance
+
+Hypervisor security patching may be performed independently of the routine guest maintenance cycle when the severity, applicability, or exposure of a newly disclosed vulnerability warrants an earlier change window.
+
+1. Review the official [Proxmox VE security advisories](https://forum.proxmox.com/threads/proxmox-virtual-environment-security-advisories.149331/) and any relevant distribution security notices.
+2. Identify the affected host packages, installed versions, minimum fixed versions, prerequisites, and activation requirements. Verify applicability rather than assuming every advisory affects the environment.
+3. Confirm the supported repositories offer package versions that satisfy the remediation requirements. A package update may include dependencies or other pending host security updates; review the complete transaction.
+4. Define the change scope and expected interruption. Guest operating-system and application updates may remain deferred unless independently required by the advisory.
+5. Review current guest backup results, the host recovery plan, and management access outside the affected services before initiating disruptive actions.
+6. Validate installed and active versions against the applicable advisories after the update, including any required host reboot or guest shutdown and startup cycle.
+
+Retain advisory identifiers, exact package versions, validation evidence, and any remaining exposure in the private change record. Public documentation should describe the maintenance pattern without publishing live software fingerprints or security findings.
+
 ## Pre-maintenance monitoring suppression
 
 Follow the [Checkmk maintenance downtime standard](../../monitoring/checkmk/maintenance-downtime.md).
@@ -50,12 +63,29 @@ Record which guests are:
 * intentionally stopped
 * intentionally excluded from the maintenance window
 
+For a planned host reboot, verify autostart and dependency order for the intended guests before applying the upgrade:
+
+```bash
+qm config <vmid> | grep -E '^(onboot|startup):'
+pct config <ctid> | grep -E '^(onboot|startup):'
+```
+
+Confirm an independent management or console path is available if services hosted on the hypervisor, including any remote-access or DNS workloads, become unavailable.
+
 ### Check Proxmox version and kernel
 
 ```bash
-pveversion
+pveversion -v
 uname -r
 ```
+
+For a specific security advisory, compare the installed and candidate versions of each affected package:
+
+```bash
+apt-cache policy <affected-package>
+```
+
+Refresh package metadata before relying on the candidate version for a remediation decision.
 
 ### Check Debian release
 
@@ -105,11 +135,12 @@ A resolver that is reachable as a gateway but does not answer DNS queries should
 ### Check storage
 
 ```bash
+df -h / /boot
 pvesm status
 zpool status
 ```
 
-Expected Proxmox storage should report `active`, and ZFS pools should report healthy state before maintenance begins.
+Confirm sufficient root and boot filesystem space for the upgrade. Expected Proxmox storage should report `active`, and ZFS pools should report healthy state before maintenance begins.
 
 ### Review snapshot space and backup boundaries
 
@@ -168,19 +199,14 @@ Refresh metadata:
 apt update
 ```
 
-Review pending changes:
+Review pending changes and simulate the full upgrade without installing packages:
 
 ```bash
 apt list --upgradable
+apt -s dist-upgrade
 ```
 
-Apply the full upgrade:
-
-```bash
-apt full-upgrade
-```
-
-Before confirming the transaction, review:
+Review the proposed transaction:
 
 * packages to upgrade
 * newly installed packages
@@ -188,6 +214,16 @@ Before confirming the transaction, review:
 * packages held back
 
 Unexpected removal of core Proxmox packages such as `proxmox-ve`, `pve-manager`, `qemu-server`, `pve-container`, or required storage components is a stop condition.
+
+Resolve unexpected removals, held packages, dependency issues, or missing security fixes before proceeding.
+
+Apply the reviewed full upgrade:
+
+```bash
+apt full-upgrade
+```
+
+Confirm the live transaction summary is consistent with the simulation before accepting.
 
 Package-news and service-restart prompts may appear during the upgrade. Review them carefully before continuing.
 
@@ -200,7 +236,15 @@ Before accepting broad service restarts:
 * expect browser and SSH sessions to drop temporarily
 * do not infer that the host rebooted solely because management access was interrupted
 
-After the package transaction, confirm whether a reboot actually occurred:
+After the package transaction, verify package configuration integrity:
+
+```bash
+dpkg --audit
+```
+
+No output is expected. Investigate incomplete or improperly configured packages before rebooting.
+
+Confirm whether a reboot actually occurred:
 
 ```bash
 uptime -s
@@ -214,15 +258,17 @@ If the uptime predates the maintenance window and the running kernel is still th
 After the package transaction finishes:
 
 ```bash
-pveversion
+pveversion -v
 uname -r
 pvesm status
 systemctl --failed
 ```
 
-If a new kernel was installed, the running kernel will remain unchanged until reboot.
+Verify that the installed package versions match the reviewed transaction and applicable security advisories. For packages not shown in the Proxmox version report, use `apt-cache policy <affected-package>` to verify the installed version.
 
-Do not reboot if storage is unexpectedly inactive or failed systemd units indicate an unresolved platform problem.
+If a new kernel was installed, the running kernel will remain unchanged until reboot. Updated QEMU or LXC runtime binaries may also require a full guest shutdown and startup to replace the running host-side processes. Rebooting only the operating system inside a guest is not sufficient to replace a running QEMU process. A controlled hypervisor reboot can activate the new kernel and recreate guest runtime processes without performing guest operating-system or application upgrades.
+
+Do not reboot if package configuration is incomplete, storage is unexpectedly inactive, or failed systemd units indicate an unresolved platform problem.
 
 ## Reboot
 
@@ -240,7 +286,8 @@ After the host returns:
 
 ```bash
 uname -r
-pveversion
+uptime
+pveversion -v
 pvesm status
 systemctl --failed
 cat /etc/resolv.conf
@@ -249,7 +296,8 @@ cat /etc/resolv.conf
 Confirm:
 
 * the expected new kernel is running
-* Proxmox reports the expected package version
+* Proxmox reports the expected package versions and applicable advisory fixes
+* any required service restart or guest shutdown and startup has occurred
 * all configured storage is active
 * no failed systemd units remain
 * DNS configuration survived the reboot
@@ -370,7 +418,8 @@ If EFI changes prevent a guest from booting, restore the guest from a known-good
 Hypervisor maintenance is complete only when:
 
 * repository configuration is valid
-* package maintenance succeeds
+* package maintenance succeeds with no unresolved package configuration issues
+* applicable security fixes are installed and required activation steps are complete
 * the expected kernel is running
 * storage is active and healthy
 * no unexplained failed systemd units remain
